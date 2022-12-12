@@ -40,44 +40,51 @@ namespace NpLedAnimationDecoder.Net
 
         private void WriteUnsplittedFrame(ILedFrame frame, Action<byte[], int> sendFunc)
         {
-            int numStrips = frame.BufferInfos.Count;
-            int packetIndex = 0;
-
-            _writeBufferStream.Position = 0;
-
-            using (var inputStream = new MemoryStream(frame.Bytes))
+            try
             {
-                using (var inputReader = new EndiannessAwareBinaryReader(inputStream, Endianness.Big))
+                int numStrips = frame.BufferInfos.Count;
+                int packetIndex = 0;
+
+                _writeBufferStream.Position = 0;
+
+                using (var inputStream = new MemoryStream(frame.Bytes))
                 {
-                    foreach (BufferInfo bi in frame.BufferInfos.Values)
+                    using (var inputReader = new EndiannessAwareBinaryReader(inputStream, Endianness.Big))
                     {
-                        inputStream.Position = bi.Position + LedAnimationDecoder.StripHeader.Length;
-
-                        int stripNo = inputReader.ReadUInt16();
-                        int numPixelBytes = inputReader.ReadUInt16();
-
-                        if (_writeBufferStream.Position + LedAnimationDecoder.StripHeader.Length + 6 + numPixelBytes >= MaxWriteBufferLength)
+                        foreach (BufferInfo bi in frame.BufferInfos.Values)
                         {
-                            Send(packetIndex, numStrips, sendFunc);
-                            packetIndex++;
-                        }
+                            inputStream.Position = bi.Position + LedAnimationDecoder.StripHeader.Length;
 
-                        _writer.Write(LedAnimationDecoder.StripHeader);
-                        _writer.Write((ushort)stripNo);
-                        _writer.Write((ushort)numPixelBytes);
-                        _writer.Write(inputReader.ReadBytes(numPixelBytes));
+                            int stripNo = inputReader.ReadUInt16();
+                            int numPixelBytes = inputReader.ReadUInt16();
+
+                            if (_writeBufferStream.Position + LedAnimationDecoder.StripHeader.Length + 6 + numPixelBytes >= MaxWriteBufferLength)
+                            {
+                                Send(packetIndex, numStrips, sendFunc);
+                                packetIndex++;
+                            }
+
+                            _writer.Write(LedAnimationDecoder.StripHeader);
+                            _writer.Write((ushort)stripNo);
+                            _writer.Write((ushort)numPixelBytes);
+                            _writer.Write(inputReader.ReadBytes(numPixelBytes));
+                        }
                     }
                 }
-            }
 
-            if (_writeBufferStream.Position + EndFrameHeader.Length >= MaxWriteBufferLength)
-            {
+                if (_writeBufferStream.Position + EndFrameHeader.Length >= MaxWriteBufferLength)
+                {
+                    Send(packetIndex, numStrips, sendFunc);
+                    packetIndex++;
+                }
+
+                _writer.Write(EndFrameHeader);
                 Send(packetIndex, numStrips, sendFunc);
-                packetIndex++;
             }
-
-            _writer.Write(EndFrameHeader);
-            Send(packetIndex, numStrips,sendFunc);
+            catch
+            {
+                /* */
+            }
         }
 
         private void WriteSplittedFrame(ILedFrame frame, Action<byte[], int> sendFunc)

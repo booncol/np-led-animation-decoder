@@ -12,12 +12,21 @@ namespace NpLedAnimationDecoder
         public static readonly byte[] FrameHeader = { 0x46, 0x52, 0x41, 0x4d, 0x45 };
         public static readonly byte[] StripHeader = { 0x53, 0x54, 0x52, 0x49, 0x50 };
 
+        private Stream _stream;
         private BinaryReader _reader;
+
+        public static LedAnimationDecoder FromFile(string filePath)
+        {
+            var result = new LedAnimationDecoder();
+            result.Open(filePath);
+
+            return result;
+        }
 
         public static LedAnimationDecoder FromStream(Stream stream)
         {
             var result = new LedAnimationDecoder();
-            result.Open(new EndiannessAwareBinaryReader(stream, Endianness.Big));
+            result.Open(stream);
 
             return result;
         }
@@ -57,79 +66,90 @@ namespace NpLedAnimationDecoder
             private set;
         }
 
-        public void SeekTo(TimeSpan time)
+        public void SeekTo(TimeSpan time, bool loop = false)
         {
             long position = 0;
 
             if (SeekPoints.Count > 0)
             {
                 int frameNumber = (int)(time.TotalMilliseconds * FrameRate / 1000.0);
-                if (frameNumber > SeekPoints.Count - 1)
-                {
-                    frameNumber = SeekPoints.Count - 1;
-                }
-                else if (frameNumber < 0)
-                {
-                    frameNumber = 0;
-                }
-
+                frameNumber = loop ? Math.Max(frameNumber % SeekPoints.Count, 0) : Math.Max(Math.Min(frameNumber, SeekPoints.Count - 1), 0);
                 position = SeekPoints[frameNumber];
             }
 
             _reader.BaseStream.Seek(position, SeekOrigin.Begin);
         }
 
-        public void SeekTo(int frameNumber)
+        public void SeekTo(int frameNumber, bool loop = false)
         {
             long position = 0;
 
             if (SeekPoints.Count > 0)
             {
-                frameNumber = Math.Max(Math.Min(frameNumber, SeekPoints.Count - 1), 0);
+                frameNumber = loop ? Math.Max(frameNumber % SeekPoints.Count, 0) : Math.Max(Math.Min(frameNumber, SeekPoints.Count - 1), 0);
                 position = SeekPoints[frameNumber];
             }
 
             _reader.BaseStream.Seek(position, SeekOrigin.Begin);
         }
 
-        public ILedFrame ReadFrame()
+        public ILedFrame ReadFrame(bool loop = false)
         {
-            byte[] header = _reader.ReadBytes(FrameHeader.Length);
-            if (!FrameHeader.SequenceEqual(header))
+            try
+            {
+                if (_reader.BaseStream.Position >= _reader.BaseStream.Length)
+                {
+                    if (loop)
+                    {
+                        SeekTo(0);
+                    }
+                    else
+                    {
+                        return null;
+                    }
+                }
+
+                byte[] header = _reader.ReadBytes(FrameHeader.Length);
+                if (!FrameHeader.SequenceEqual(header))
+                {
+                    return null;
+                }
+
+                var time = TimeSpan.FromMilliseconds(_reader.ReadUInt32());
+
+                uint length = _reader.ReadUInt32();
+                byte[] bytes = _reader.ReadBytes((int)length);
+                var bufferInfos = new Dictionary<int, BufferInfo>();
+                var colors = new Dictionary<int, LedColor[]>();
+
+                // Decode strips.
+                using (var ms = new MemoryStream(bytes))
+                {
+                    using (var reader = new EndiannessAwareBinaryReader(ms, Endianness.Big))
+                    {
+                        foreach (int stripNo in Mapping.Keys)
+                        {
+                            long startOffset = ms.Position;
+
+                            LedColor[] stripColors = ReadStripColors(reader, stripNo);
+                            if (stripColors != null && stripColors.Length > 0)
+                            {
+                                colors.Add(stripNo, stripColors);
+                            }
+
+                            long endOffset = ms.Position;
+
+                            bufferInfos.Add(stripNo, new BufferInfo(startOffset, endOffset - startOffset));
+                        }
+                    }
+                }
+
+                return new LedFrame(time, bytes, bufferInfos, colors);
+            }
+            catch
             {
                 return null;
             }
-
-            var time = TimeSpan.FromMilliseconds(_reader.ReadUInt32());
-
-            uint length = _reader.ReadUInt32();
-            byte[] buffer = _reader.ReadBytes((int)length);
-            var bufferInfoCollection = new Dictionary<int, BufferInfo>();
-            var colors = new Dictionary<int, LedColor[]>();
-
-            // Decode strips.
-            using (var ms = new MemoryStream(buffer))
-            {
-                using (var reader = new EndiannessAwareBinaryReader(ms, Endianness.Big))
-                {
-                    foreach (int stripNo in Mapping.Keys)
-                    {
-                        long startOffset = ms.Position;
-
-                        LedColor[] stripColors = ReadStripColors(reader, stripNo);
-                        if (stripColors != null && stripColors.Length > 0)
-                        {
-                            colors.Add(stripNo, stripColors);
-                        }
-
-                        long endOffset = ms.Position;
-
-                        bufferInfoCollection.Add(stripNo, new BufferInfo(startOffset, endOffset - startOffset));
-                    }
-                }
-            }
-
-            return new LedFrame(time, buffer, bufferInfoCollection, colors);
         }
 
         private LedAnimationDecoder()
@@ -165,41 +185,47 @@ namespace NpLedAnimationDecoder
             return pixels;
         }
 
-        private void Open(BinaryReader reader)
+        private void Open(string filePath)
         {
-            _reader = reader;
+            _stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Open(_stream);
+        }
+
+        private void Open(Stream stream)
+        {
+            _reader = new EndiannessAwareBinaryReader(stream, Endianness.Big);
 
             // Read header.
-            byte[] header = reader.ReadBytes(FileHeader.Length);
+            byte[] header = _reader.ReadBytes(FileHeader.Length);
             if (!FileHeader.SequenceEqual(header))
             {
                 throw new InvalidOperationException("Invalid file header.");
             }
 
             // Read metadata.
-            Width = reader.ReadUInt16();
-            Height = reader.ReadUInt16();
-            Duration = TimeSpan.FromMilliseconds(reader.ReadUInt32());
-            FrameRate = reader.ReadUInt16() * 0.01;
-            uint numFrames = reader.ReadUInt16();
+            Width = _reader.ReadUInt16();
+            Height = _reader.ReadUInt16();
+            Duration = TimeSpan.FromMilliseconds(_reader.ReadUInt32());
+            FrameRate = _reader.ReadUInt16() * 0.01;
+            uint numFrames = _reader.ReadUInt16();
 
             // Read seek points.
             var seekPoints = new List<long>();
             for (uint i = 0; i < numFrames; i++)
             {
-                seekPoints.Add(reader.ReadUInt32());
+                seekPoints.Add(_reader.ReadUInt32());
             }
 
             // Read mapping.
             var mapping = new Dictionary<int, StripMapping>();
-            uint numStrips = reader.ReadUInt16();
+            uint numStrips = _reader.ReadUInt16();
             for (uint i = 0; i < numStrips; i++)
             {
-                uint stripNo = reader.ReadUInt16();
-                uint startX = reader.ReadUInt16();
-                uint startY = reader.ReadUInt16();
-                uint endX = reader.ReadUInt16();
-                uint endY = reader.ReadUInt16();
+                uint stripNo = _reader.ReadUInt16();
+                uint startX = _reader.ReadUInt16();
+                uint startY = _reader.ReadUInt16();
+                uint endX = _reader.ReadUInt16();
+                uint endY = _reader.ReadUInt16();
 
                 mapping.Add((int)stripNo, new StripMapping((int)startX, (int)startY, (int)endX, (int)endY));
             }
@@ -207,10 +233,10 @@ namespace NpLedAnimationDecoder
             Mapping = mapping;
 
             // Skip content length
-            reader.ReadUInt32();
+            _reader.ReadUInt32();
 
             // Read frames.
-            long contentPosition = reader.BaseStream.Position;
+            long contentPosition = _reader.BaseStream.Position;
             SeekPoints = seekPoints.Select(sp => sp + contentPosition).ToList();
         }
 
@@ -218,6 +244,9 @@ namespace NpLedAnimationDecoder
         {
             _reader?.Dispose();
             _reader = null;
+
+            _stream?.Dispose();
+            _stream = null;
         }
 
         #region IDisposable
