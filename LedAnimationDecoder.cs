@@ -120,7 +120,7 @@ namespace NpLedAnimationDecoder
                 uint length = _reader.ReadUInt32();
                 byte[] bytes = _reader.ReadBytes((int)length);
                 var bufferInfos = new Dictionary<int, BufferInfo>();
-                var colors = new Dictionary<int, LedColor[]>();
+                var stripDatas = new Dictionary<int, StripData>();
 
                 // Decode strips.
                 using (var ms = new MemoryStream(bytes))
@@ -130,11 +130,12 @@ namespace NpLedAnimationDecoder
                         foreach (int stripNo in Mapping.Keys)
                         {
                             long startOffset = ms.Position;
+                            StripMapping mapping = Mapping[stripNo];
 
                             LedColor[] stripColors = ReadStripColors(reader, stripNo);
                             if (stripColors != null && stripColors.Length > 0)
                             {
-                                colors.Add(stripNo, stripColors);
+                                stripDatas.Add(stripNo, new StripData(stripNo, mapping, stripColors));
                             }
 
                             long endOffset = ms.Position;
@@ -144,7 +145,7 @@ namespace NpLedAnimationDecoder
                     }
                 }
 
-                return new LedFrame(time, bytes, bufferInfos, colors);
+                return new LedFrame(time, bytes, bufferInfos, stripDatas);
             }
             catch
             {

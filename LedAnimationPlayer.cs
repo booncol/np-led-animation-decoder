@@ -256,11 +256,9 @@ namespace NpLedAnimationDecoder
                                     Task.Run(() => Completed?.Invoke(this, EventArgs.Empty));
                                     break;
                                 }
-                                else
-                                {
-                                    _baseDateTime = DateTime.Now;
-                                    _baseCurrentTime = CurrentTime = TimeSpan.Zero;
-                                }
+                                
+                                _baseDateTime = DateTime.Now;
+                                _baseCurrentTime = CurrentTime = TimeSpan.Zero;
                             }
                             else
                             {

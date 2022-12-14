@@ -9,12 +9,12 @@ namespace NpLedAnimationDecoder
             TimeSpan time,
             byte[] bytes,
             IReadOnlyDictionary<int, BufferInfo> bufferInfos,
-            IReadOnlyDictionary<int, LedColor[]> stripColors)
+            IReadOnlyDictionary<int, StripData> stripDatas)
         {
             Time = time;
             Bytes = bytes;
             BufferInfos = bufferInfos;
-            StripColors = stripColors;
+            StripDatas = stripDatas;
         }
 
         public TimeSpan Time
@@ -33,7 +33,7 @@ namespace NpLedAnimationDecoder
             get;
         }
 
-        public IReadOnlyDictionary<int, LedColor[]> StripColors
+        public IReadOnlyDictionary<int, StripData> StripDatas
         {
             get;
         }

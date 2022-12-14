@@ -21,7 +21,7 @@ namespace NpLedAnimationDecoder
             get;
         }
 
-        IReadOnlyDictionary<int, LedColor[]> StripColors
+        IReadOnlyDictionary<int, StripData> StripDatas
         {
             get;
         }

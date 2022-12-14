@@ -54,6 +54,7 @@
     <Compile Include="Properties\AssemblyInfo.cs" />
     <Compile Include="Net\PacketSender.cs" />
     <Compile Include="Net\PacketWriter.cs" />
+    <Compile Include="StripData.cs" />
     <Compile Include="StripMapping.cs" />
   </ItemGroup>
   <Import Project="$(MSBuildToolsPath)\Microsoft.CSharp.targets" />
