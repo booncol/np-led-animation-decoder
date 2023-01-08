@@ -12,6 +12,7 @@ namespace NpLedAnimationDecoder
         private DateTime _baseDateTime = DateTime.Now;
         private CancellationTokenSource _cts;
         private Task _task;
+        private double _speed;
 
         public event EventHandler<LedAnimationFrameEventArgs> Frame;
         public event EventHandler Completed;
@@ -91,12 +92,18 @@ namespace NpLedAnimationDecoder
         }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        public bool Play(bool looped = false)
+        public bool Play(double speed = 1.0)
+        {
+            return Play(CurrentTime, false, speed);
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Play(bool looped = false, double speed = 1.0)
         {
             return Play(CurrentTime, looped);
         }
 
-        public bool Play(TimeSpan time, bool looped = false)
+        public bool Play(TimeSpan time, bool looped = false, double speed = 1.0)
         {
             if (Decoder == null)
             {
@@ -116,6 +123,7 @@ namespace NpLedAnimationDecoder
                 IsLooped = looped;
                 _baseDateTime = DateTime.Now;
                 _baseCurrentTime = CurrentTime;
+                _speed = speed;
 
                 _cts = new CancellationTokenSource();
                 _task = new Task(PlayerTask, _cts.Token, TaskCreationOptions.DenyChildAttach | TaskCreationOptions.LongRunning);
@@ -125,7 +133,7 @@ namespace NpLedAnimationDecoder
             return true;
         }
 
-        public bool Play(int frameNumber, bool looped = false)
+        public bool Play(int frameNumber, bool looped = false, double speed = 1.0)
         {
             if (Decoder == null)
             {
@@ -145,6 +153,7 @@ namespace NpLedAnimationDecoder
                 IsLooped = looped;
                 _baseDateTime = DateTime.Now;
                 _baseCurrentTime = CurrentTime;
+                _speed = speed;
 
                 _cts = new CancellationTokenSource();
                 _task = new Task(PlayerTask, _cts.Token, TaskCreationOptions.DenyChildAttach | TaskCreationOptions.LongRunning);
@@ -256,7 +265,7 @@ namespace NpLedAnimationDecoder
                                     Task.Run(() => Completed?.Invoke(this, EventArgs.Empty));
                                     break;
                                 }
-                                
+
                                 _baseDateTime = DateTime.Now;
                                 _baseCurrentTime = CurrentTime = TimeSpan.Zero;
                             }
@@ -300,7 +309,7 @@ namespace NpLedAnimationDecoder
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         private void UpdateCurrentTime()
         {
-            CurrentTime = _baseCurrentTime + (DateTime.Now - _baseDateTime);
+            CurrentTime = TimeSpan.FromMilliseconds(_baseCurrentTime.TotalMilliseconds + (DateTime.Now - _baseDateTime).TotalMilliseconds * _speed);
         }
 
         #region IDisposable
